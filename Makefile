@@ -1,5 +1,14 @@
 FW_DIR := $(HOME)/Library/Application Support/Steam/steamapps/common/Jupiter Hell/JupiterHell.app/Contents/Frameworks
 
+# Point clang at the macOS SDK. Some Xcode/Command Line Tools setups (and macOS
+# upgrades) leave clang unable to find <stdlib.h>; exporting SDKROOT fixes it.
+# Exported here so every recipe's clang invocation (and tests/run_tests.sh) sees it.
+SDKROOT := $(shell xcrun --show-sdk-path 2>/dev/null)
+ifeq ($(strip $(SDKROOT)),)
+$(error macOS SDK not found — run 'xcode-select --install', or if it is installed but broken 'sudo xcode-select --reset')
+endif
+export SDKROOT
+
 CC      := clang
 CFLAGS  := -arch x86_64 -fPIC -O2 -Wall -Wextra -Wno-unused-parameter -Wno-unused-function
 LDFLAGS := -F"$(FW_DIR)" -framework SDL3 -framework OpenGL

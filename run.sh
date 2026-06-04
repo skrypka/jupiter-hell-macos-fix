@@ -20,11 +20,22 @@ if [ ! -d "$MACOS_DIR" ]; then
     echo "Install it via Steam first (app id 811320)."
     exit 1
 fi
-if ! command -v clang >/dev/null 2>&1; then
-    echo "ERROR: clang not found. Install the Xcode Command Line Tools:"
-    echo "  xcode-select --install"
-    exit 1
+# Resolve the macOS SDK up front (and export it for build.sh). Checking only
+# that clang exists is not enough: /usr/bin/clang is always present, but if the
+# Command Line Tools / SDK are missing or stale (common after a macOS upgrade)
+# the compile fails later with "'stdlib.h' file not found". Verifying the SDK
+# here catches that with a clear message, and exporting SDKROOT makes clang
+# find it during the build.
+if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT:-}" ]; then
+    if ! SDKROOT="$(xcrun --show-sdk-path 2>/dev/null)" || [ ! -d "$SDKROOT" ]; then
+        echo "ERROR: macOS SDK / Command Line Tools not found."
+        echo "  Install:  xcode-select --install"
+        echo "  Or reset (if installed but broken, e.g. after a macOS upgrade):"
+        echo "            sudo xcode-select --reset"
+        exit 1
+    fi
 fi
+export SDKROOT
 
 # ---------------------------------------------------------------------------
 # 1. repair the SDL3.framework symlink structure

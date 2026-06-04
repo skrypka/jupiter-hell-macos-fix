@@ -10,6 +10,21 @@ if [ ! -d "$FW_DIR/SDL3.framework" ]; then
     exit 1
 fi
 
+# Point clang at the macOS SDK. It usually finds it on its own, but with some
+# Xcode/Command Line Tools setups (and after a macOS upgrade) it does not, and
+# the build dies with "'stdlib.h' file not found". Exporting SDKROOT fixes it.
+# (An SDKROOT already valid in the environment is honored as-is.)
+if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT:-}" ]; then
+    if ! SDKROOT="$(xcrun --show-sdk-path 2>/dev/null)" || [ ! -d "$SDKROOT" ]; then
+        echo "ERROR: macOS SDK / Command Line Tools not found."
+        echo "  Install:  xcode-select --install"
+        echo "  Or reset (if installed but broken, e.g. after a macOS upgrade):"
+        echo "            sudo xcode-select --reset"
+        exit 1
+    fi
+fi
+export SDKROOT
+
 clang -arch x86_64 -dynamiclib -fPIC -O2 \
       -Wall -Wextra -Wno-unused-parameter -Wno-unused-function \
       -F"$FW_DIR" -framework SDL3 -framework OpenGL \

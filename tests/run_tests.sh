@@ -10,6 +10,16 @@ RWTEST=/tmp/jh_rwtest
 OUT=/tmp/jh_rwtest_out.glsl
 ERR=/tmp/jh_rwtest_err.txt
 
+# Point clang at the macOS SDK (see build.sh) so the tester compiles even when
+# clang would not otherwise find <stdlib.h>. Honors an SDKROOT already in env.
+if [ -z "${SDKROOT:-}" ] || [ ! -d "${SDKROOT:-}" ]; then
+    if ! SDKROOT="$(xcrun --show-sdk-path 2>/dev/null)" || [ ! -d "$SDKROOT" ]; then
+        echo "ERROR: macOS SDK / Command Line Tools not found (xcode-select --install)"
+        exit 1
+    fi
+fi
+export SDKROOT
+
 echo "== building rewrite tester"
 clang -arch x86_64 -DJH_REWRITE_TEST -O0 -w "$ROOT/jh_gl41_shim.c" -o "$RWTEST" || exit 1
 
