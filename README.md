@@ -12,7 +12,13 @@ This project makes 1.9 run natively anyway: a small injected library
 are patched, no Wine/VM involved. The game runs at full speed (x86_64 under
 Rosetta 2, exactly like it always did on Apple Silicon).
 
+A second injected library (`jh_ugc_shim.dylib`) restores Steam Workshop
+mods. The shipped `libsteam_api.dylib` is internally mismatched, so the
+game's UGC request never reaches Steam and subscribed mods stay unloaded.
+
 Tested on: Apple Silicon (M4 Pro), macOS 26.5, Jupiter Hell 1.9 (Steam).
+Workshop loading also verified on Apple Silicon (M1 Pro), macOS 27.4,
+Jupiter Hell 1.9d.
 
 ## Quick start
 
@@ -20,7 +26,7 @@ Requirements:
 
 * Jupiter Hell installed via Steam (default location)
 * Xcode Command Line Tools (`xcode-select --install`) — needed once; this
-  provides `clang` (to compile the shim on your machine) and `make`. Nothing
+  provides `clang` (to compile the shims on your machine) and `make`. Nothing
   else — no Homebrew, no external libraries.
 
 Then:
@@ -32,18 +38,28 @@ bash run.sh
 (`make run` does the same thing if you prefer make.)
 
 That's it — there is no separate build step. `run.sh` does everything:
-compiles the shim on first run (a few seconds, via `build.sh`), performs two
+compiles the shims on first run (a few seconds, via `build.sh`), performs two
 one-time repairs (see below), then launches the game. Subsequent runs start
 instantly. Quit the game normally; re-run `bash run.sh` to play again.
 
 Steam must be running if you want achievements / cloud saves (the game talks
-to it through `steam_appid.txt`). Launching from the Steam "Play" button does
-**not** work — macOS strips the injection variable when going through Steam's
-launcher — so always use `run.sh`.
+to it through `steam_appid.txt`).
+
+To launch from Steam's Play button, set Launch Options to the wrapper in
+this repo (use the absolute path on your machine):
+
+```
+"/absolute/path/to/jupiter-hell-macos-fix/steam_launch.sh" %command%
+```
+
+Steam on macOS cannot set `DYLD_*` through launch options, and LaunchServices
+strips those variables, so the wrapper sets them itself and execs `jh_mac`.
+`run.sh` remains the simplest path if you do not need the Play button.
 
 ## What's actually broken in 1.9 on macOS (and what this fixes)
 
-Five independent problems, each fatal on its own:
+Six independent problems. The first five stop the game from starting or
+rendering; the sixth leaves Workshop mods unloaded:
 
 1. **Steam ships SDL3.framework flattened.** Steam depots can't store
    symlinks, so the framework's `Versions/A/` structure is missing and the
@@ -71,6 +87,15 @@ Five independent problems, each fatal on its own:
    shim remaps those buffer operations onto a valid 4.1 binding point and
    exposes the data to shaders as texture buffers.
 
+6. **Steam Workshop mods do not load.** The Mac `libsteam_api.dylib` returns
+   a `SteamClient017` object while its flat wrappers use `SteamClient018`
+   vtable slots, so `GetISteamUGC` actually calls `GetISteamAppList` and
+   fails. The game also asks for `STEAMUGC_INTERFACE_VERSION010`, while this
+   library's UGC wrappers match `STEAMUGC_INTERFACE_VERSION013`. The result
+   is `Failed to connect to UGC interface!` and `UGC mod count - 0`.
+   `jh_ugc_shim.dylib` interposes `dlsym`, returns `SteamClient018`, and
+   rewrites the UGC version so subscribed Workshop items load.
+
 The shim also emulates the GL 4.3 separate vertex format
 (`glVertexAttribFormat`/`glBindVertexBuffer`), `glMultiDraw*Indirect`,
 base-instance draws, and `GL_PRIMITIVE_RESTART_FIXED_INDEX`, and it no-op
@@ -80,8 +105,8 @@ resolves but does not depend on.
 ## How the injection works
 
 `run.sh` launches the game binary with
-`DYLD_INSERT_LIBRARIES=jh_gl41_shim.dylib`. The shim interposes exactly three
-things:
+`DYLD_INSERT_LIBRARIES=jh_gl41_shim.dylib:jh_ugc_shim.dylib`. The GL shim
+interposes exactly three things:
 
 * `dlsym` — to intercept the engine's GL function resolution (this is the
   choke point: every GL call the engine makes goes through pointers it
@@ -93,21 +118,29 @@ Everything else (shader rewriting, buffer remapping, draw emulation) hangs
 off those wrappers. Diagnostics are appended to `/tmp/jh_gl41_shim.log` —
 include that file if you report a problem.
 
+The Workshop shim is listed last so its `dlsym` hook runs first, then chains
+into the GL shim. It wraps `SteamClient` and the UGC getters; other lookups
+pass through. Diagnostics go to `/tmp/jh_ugc_shim.log`. A successful load
+shows a non-null UGC interface there, and the game log shows a non-zero
+`UGC mod count`.
+
 ## Files
 
 | File | Purpose |
 |---|---|
 | `run.sh` | one-command launcher: repairs, builds if needed, runs |
-| `build.sh` | compiles the shim against the game's own SDL3.framework |
+| `steam_launch.sh` | Steam Play wrapper; set this as Launch Options |
+| `build.sh` | compiles both shims; GL shim links the game's SDL3.framework |
 | `Makefile` | build / run / test targets (see Development) |
-| `jh_gl41_shim.c` | the entire shim, one C file |
+| `jh_gl41_shim.c` | the GL 4.3 → 4.1 shim, one C file |
+| `jh_ugc_shim.c` | Steam Workshop / UGC interface fix, one C file |
 | `stubs.h` | generated no-op stubs with first-call logging |
 | `tests/` | offline rewrite tests + end-to-end smoke test |
 
 ## Development
 
 ```
-make            # build jh_gl41_shim.dylib
+make            # build jh_gl41_shim.dylib and jh_ugc_shim.dylib
 make run        # build if needed, launch the game
 make test       # offline shader-rewrite tests (no GPU, no game needed)
 make test-game  # end-to-end smoke test: launches the game ~12s, asserts
@@ -133,13 +166,18 @@ rewrite pipeline; it needs nothing but clang.
 * **Crash or visual glitch** — check `/tmp/jh_gl41_shim.log` for
   `[STUB-CALLED]`, `COMPILE FAIL`, or `LINK FAIL` lines; those identify
   exactly which GL feature the engine tripped on.
+* **Workshop mods missing** — check `/tmp/jh_ugc_shim.log` and the game
+  log at `~/Library/Application Support/ChaosForge/JupiterHell/log.txt`.
+  A working load shows `UGC mod count` matching the subscribed items.
+  `Failed to connect to UGC interface!` means the Workshop shim was not
+  injected.
 
 ## Caveats
 
 * Unofficial and unaffiliated with ChaosForge. Use at your own risk; it has
   worked through full play sessions, but minor rendering differences vs.
   Windows/Linux are possible.
-* The shim never modifies game files. The only writes near the game are the
+* The shims never modify game files. The only writes near the game are the
   SDL3 symlinks and `steam_appid.txt`, both of which Steam recreates or
   ignores.
 * When ChaosForge restores official macOS support, delete this and use that.

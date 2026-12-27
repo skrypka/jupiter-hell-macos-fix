@@ -1,6 +1,6 @@
 #!/bin/bash
 # Jupiter Hell 1.9 macOS launcher — runs the game through the GL 4.3 -> 4.1
-# translation shim. See README.md for what this does and why.
+# translation shim and the Steam Workshop UGC shim. See README.md.
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -10,6 +10,8 @@ MACOS_DIR="$APP/Contents/MacOS"
 FW_DIR="$APP/Contents/Frameworks"
 SHIM_C="$SCRIPT_DIR/jh_gl41_shim.c"
 SHIM_DYLIB="$SCRIPT_DIR/jh_gl41_shim.dylib"
+UGC_C="$SCRIPT_DIR/jh_ugc_shim.c"
+UGC_DYLIB="$SCRIPT_DIR/jh_ugc_shim.dylib"
 
 # ---------------------------------------------------------------------------
 # 0. sanity checks
@@ -60,10 +62,11 @@ if [ ! -f "$MACOS_DIR/steam_appid.txt" ]; then
 fi
 
 # ---------------------------------------------------------------------------
-# 3. build the shim if missing or out of date
+# 3. build the shims if missing or out of date
 # ---------------------------------------------------------------------------
-if [ ! -f "$SHIM_DYLIB" ] || [ "$SHIM_C" -nt "$SHIM_DYLIB" ]; then
-    echo "[setup] building jh_gl41_shim.dylib"
+if [ ! -f "$SHIM_DYLIB" ] || [ "$SHIM_C" -nt "$SHIM_DYLIB" ] || \
+   [ ! -f "$UGC_DYLIB" ] || [ "$UGC_C" -nt "$UGC_DYLIB" ]; then
+    echo "[setup] building shims"
     bash "$SCRIPT_DIR/build.sh"
 fi
 
@@ -75,5 +78,6 @@ export JH_PREF_PATH="$HOME/Library/Application Support/ChaosForge/JupiterHell/"
 mkdir -p "$JH_PREF_PATH"
 cd "$MACOS_DIR"
 exec env JH_SHIM_LOG=/tmp/jh_gl41_shim.log \
-         DYLD_INSERT_LIBRARIES="$SHIM_DYLIB" \
+         JH_UGC_LOG=/tmp/jh_ugc_shim.log \
+         DYLD_INSERT_LIBRARIES="$SHIM_DYLIB:$UGC_DYLIB" \
          ./jh_mac "$@"
