@@ -15,10 +15,14 @@ LDFLAGS := -F"$(FW_DIR)" -framework SDL3 -framework OpenGL
 
 .PHONY: all run test test-game clean
 
-all: jh_gl41_shim.dylib
+all: jh_gl41_shim.dylib jh_ugc_shim.dylib
 
 jh_gl41_shim.dylib: jh_gl41_shim.c stubs.h
 	$(CC) $(CFLAGS) -dynamiclib $(LDFLAGS) jh_gl41_shim.c -o $@
+	@echo "built: $@"
+
+jh_ugc_shim.dylib: jh_ugc_shim.c
+	$(CC) $(CFLAGS) -dynamiclib jh_ugc_shim.c -o $@
 	@echo "built: $@"
 
 run: all
@@ -33,4 +37,4 @@ test-game: all
 	bash tests/smoke_game.sh
 
 clean:
-	rm -f jh_gl41_shim.dylib /tmp/jh_rwtest /tmp/jh_rwtest_out.glsl /tmp/jh_rwtest_err.txt
+	rm -f jh_gl41_shim.dylib jh_ugc_shim.dylib /tmp/jh_rwtest /tmp/jh_rwtest_out.glsl /tmp/jh_rwtest_err.txt

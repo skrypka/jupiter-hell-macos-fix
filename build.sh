@@ -32,3 +32,10 @@ clang -arch x86_64 -dynamiclib -fPIC -O2 \
       -o "$SCRIPT_DIR/jh_gl41_shim.dylib"
 
 echo "built: $SCRIPT_DIR/jh_gl41_shim.dylib"
+
+clang -arch x86_64 -dynamiclib -fPIC -O2 \
+      -Wall -Wextra -Wno-unused-parameter -Wno-unused-function \
+      "$SCRIPT_DIR/jh_ugc_shim.c" \
+      -o "$SCRIPT_DIR/jh_ugc_shim.dylib"
+
+echo "built: $SCRIPT_DIR/jh_ugc_shim.dylib"
